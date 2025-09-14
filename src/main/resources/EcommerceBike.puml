@@ -1,0 +1,265 @@
+@startuml DiagramaClasesEcommerceBike
+' Diagrama de clases – Ecommerce Bicicletas + Auth (JWT)
+' Archivo: plan.uml
+
+skinparam packageStyle rectangle
+skinparam classAttributeIconSize 0
+hide circle
+
+title E‑commerce de Bicicletas – Dominio, Inventario, Precios/Promos y Auth (JWT)
+
+package "Auth" {
+  class Usuario <<entity>> {
+    +id: Long
+    +nombre: String
+    +email: String
+    +passwordHash: String
+    +activo: boolean
+    +createdAt: Date
+    +updatedAt: Date
+  }
+
+  class Rol <<entity>> {
+    +id: Long
+    +nombre: String  ' ADMIN | VENDEDOR | ...'
+  }
+
+  class UsuarioRol <<join>> {
+    +usuarioId: Long
+    +rolId: Long
+    --
+    {method} PK(usuarioId, rolId)
+  }
+
+  class JwtService <<service>> {
+    +generateAccessToken(u: Usuario): String
+    +validate(token: String): boolean
+    +getUsername(token: String): String
+    +getRoles(token: String): List<String>
+  }
+
+  class SecurityConfig <<configuration>>
+}
+
+Usuario "*" -- "*" Rol : «many‑to‑many»
+UsuarioRol "*" --> "1" Usuario
+UsuarioRol "*" --> "1" Rol
+SecurityConfig ..> JwtService
+
+package "Catálogo" {
+  enum EnumTipoArticulo {
+    BICICLETA
+    ACCESORIO
+    REPUESTO
+  }
+
+  class Marca <<entity>> {
+    +id: Long
+    +nombre: String
+  }
+
+  class Categoria <<entity>> {
+    +id: Long
+    +nombre: String
+    +descripcion: String
+    +slug: String   ' URL amigable (único)'
+    +imgUrlPath: String
+  }
+
+  class Articulo <<entity>> {
+    +id: Long
+    +idMarca: Long
+    +idCategoria: Long        ' categoría primaria'
+    +tipo: EnumTipoArticulo
+    +codigo: String
+    +nombre: String
+    +slug: String             ' URL amigable del producto (único)'
+    +descripcionCorta: String
+    +descripcionLarga: String
+    +unidadMedida: String
+    +pesoBruto: double
+    +pesoNeto: double
+    +activo: boolean
+    +createdAt: Date
+    +updatedAt: Date
+  }
+
+  class BicicletaSpecs <<entity>> {
+    +id: Long                 ' = Articulo.id'
+    +rodado: String           ' 26, 27.5, 29'
+    +tamanhoCuadro: String    ' S/M/L o en cm'
+    +materialCuadro: String   ' Aluminio, Carbono, Acero'
+    +frenos: String           ' Disco, V‑Brake, Hidráulicos'
+    +velocidades: int
+    +suspension: String       ' Del/Tras/Full/None'
+  }
+
+  class ArticuloMedia <<entity>> {
+    +id: Long
+    +idArticulo: Long
+    +url: String
+    +tipo: String             ' IMAGE | VIDEO | 3D'
+    +orden: int
+    +alt: String
+    +width: Integer
+    +height: Integer
+  }
+
+  class Etiqueta <<entity>> {
+    +id: Long
+    +nombre: String
+    +descripcion: String
+    +slug: String
+  }
+
+  class ArticuloEtiqueta <<join>> {
+    +idArticulo: Long
+    +idEtiqueta: Long
+    --
+    {method} PK(idArticulo, idEtiqueta)
+  }
+}
+
+Articulo "*" --> "1" Marca
+Articulo "*" --> "1" Categoria : primaria
+Articulo "1" o-- "0..*" ArticuloMedia
+Articulo "*" -- "*" Etiqueta : «join»
+ArticuloEtiqueta "*" --> "1" Articulo
+ArticuloEtiqueta "*" --> "1" Etiqueta
+Articulo "1" o-- "0..1" BicicletaSpecs : si tipo = BICICLETA
+
+package "Inventario" {
+  class Almacen <<entity>> {
+    +id: Long
+    +nombre: String
+    +ubicacion: String
+    +imgUrlPath: String
+  }
+
+  class Stock <<entity>> {
+    +id: Long
+    +idArticulo: Long
+    +idAlmacen: Long
+    +cantidad: int
+    +reservado: int
+    --
+    {method} UK(idArticulo, idAlmacen)
+  }
+}
+
+Stock "*" --> "1" Articulo
+Stock "*" --> "1" Almacen
+
+package "Precios y Promos" {
+  class Precio <<entity>> {
+    +id: Long
+    +idArticulo: Long
+    +moneda: String
+    +precioUnitario: decimal
+    +vigenteDesde: Date
+    +vigenteHasta: Date
+    --
+    {method} UK(idArticulo, moneda, vigenteDesde)
+  }
+
+  enum EnumTipoPromocion {
+    DESCUENTO
+    BUNDLE
+    LIQUIDACION
+  }
+  
+  enum EnumTarget {
+    ARTICULO
+    CATEGORIA
+    MARCA
+  }
+
+  enum EnumBundleRole {
+
+    REQUERIDO
+    BONO
+  }
+
+  class Promocion <<entity>> {
+    +id: Long
+    +nombre: String
+    +descripcion: String
+    +tipo: EnumTipoPromocion
+    +fechaInicio: Date
+    +fechaFin: Date
+    +activo: boolean
+    +prioridad: int
+    +stackable: boolean       ' se puede combinar con otras'
+  }
+
+  class PromocionAplicacion <<entity>> {
+    +id: Long
+    +idPromocion: Long
+    +targetType: EnumTarget   ' ARTICULO/CATEGORIA/MARCA'
+    +targetId: Long
+  }
+
+  class PromocionDescuento <<entity>> {
+    +id: Long
+    +idPromocion: Long
+    +porcentaje: decimal      ' ej. 15.00 (<= 100)'
+    +montoFijo: decimal       ' si aplica (alternativo al %)'
+  }
+
+  class BundleLinea <<entity>> {
+    +id: Long
+    +idPromocion: Long
+    +idArticulo: Long
+    +rol: EnumBundleRole      ' REQUERIDO (lo que compras) | BONO (lo que recibes)'
+    +cantidad: int            ' p.ej. 1 bici, 1 par de guantes'
+    +descuentoLinea: decimal  ' 100% si es gratis, 50% si mitad, etc.'
+  }
+}
+
+Promocion "1" o-- "*" PromocionAplicacion : aplica a
+Promocion "1" o-- "0..1" PromocionDescuento : si tipo = DESCUENTO|LIQUIDACION
+Promocion "1" o-- "*" BundleLinea : si tipo = BUNDLE
+PromocionAplicacion "*" --> "1" Promocion
+PromocionDescuento "*" --> "1" Promocion
+BundleLinea "*" --> "1" Promocion
+BundleLinea "*" --> "1" Articulo
+
+Precio "*" --> "1" Articulo
+
+package "Contenido y Opiniones" {
+  class Valoracion <<entity>> {
+    +id: Long
+    +idArticulo: Long
+    +idUsuario: Long
+    +puntuacion: int          ' 1..5'
+    +comentario: String
+    +fecha: Date
+  }
+}
+
+Valoracion "*" --> "1" Articulo
+Valoracion "*" --> "1" Usuario
+
+' --- Vista simple para “tabla de bicicletas” solicitada ---
+class VistaBicicletas <<view>> {
+  +id: Long         ' = Articulo.id'
+  +nombre: String
+  +slug: String     ' URL de la product page'
+}
+VistaBicicletas .. Articulo : «view: SELECT id, nombre, slug FROM Articulo WHERE tipo='BICICLETA'»
+
+note right of Promocion
+  Casos típicos:
+  - DESCUENTO: % o monto fijo a artículos/categorías/marcas
+  - LIQUIDACION: usa DESCUENTO con prioridad alta y/o flag visual
+  - BUNDLE: líneas REQUERIDO/BONO
+  ej.: 1 BICICLETA (REQ) + 1 GUANTES (BONO 100%)
+end note
+
+note right of Articulo
+  slug = parte final de la URL
+  (ej. /bicicletas/mtb-xpro-29)
+  UNIQUE para SEO y rutas
+end note
+
+@enduml
